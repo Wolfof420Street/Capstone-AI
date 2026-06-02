@@ -1,0 +1,7 @@
+code,students,lecturer,preferred_slots,preferred_rooms
+CSC101,S1;S2;S3;S4;S5;S6,Dr. Amina,Day 1 Morning,
+MAT102,S4;S5;S6;S7;S8,Dr. Kamau,,
+PHY103,S1;S7;S8;S9,Dr. Otieno,,Hall-A
+ENG104,S2;S3;S9;S10,Dr. Njeri,,
+STA105,S5;S8;S10;S11,Dr. Amina,,
+BUS106,S6;S9;S11;S12,Dr. Mwangi,,

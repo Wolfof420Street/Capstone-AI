@@ -1,0 +1,1754 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ExamGrid — Timetabling Agent</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Fraunces:ital,wght@0,300;0,600;0,900;1,300&display=swap" rel="stylesheet">
+<style>
+/* ─── tokens ──────────────────────────────────────────────── */
+:root {
+  --bg:        #0e0f11;
+  --surface:   #16181c;
+  --surface2:  #1e2127;
+  --border:    #2a2d35;
+  --accent:    #c8f060;
+  --accent2:   #60d4f0;
+  --warn:      #f09060;
+  --text:      #e8eaf0;
+  --muted:     #6b7280;
+  --radius:    8px;
+  --mono:      'DM Mono', monospace;
+  --serif:     'Fraunces', serif;
+}
+
+/* ─── reset & base ────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 14px; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ─── scrollbar ───────────────────────────────────────────── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ─── layout ──────────────────────────────────────────────── */
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; z-index: 100;
+  background: var(--bg);
+  backdrop-filter: blur(12px);
+}
+.logo { display: flex; align-items: baseline; gap: 8px; }
+.logo-mark {
+  font-family: var(--serif); font-weight: 900; font-size: 1.5rem;
+  color: var(--accent); letter-spacing: -1px;
+}
+.logo-sub { font-size: 0.7rem; color: var(--muted); letter-spacing: 2px; text-transform: uppercase; }
+
+.header-actions { display: flex; gap: 10px; align-items: center; }
+
+main {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 0;
+  height: calc(100vh - 57px);
+}
+
+/* ─── sidebar ─────────────────────────────────────────────── */
+aside {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 20px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.panel-header {
+  padding: 10px 14px;
+  font-size: 0.65rem; letter-spacing: 3px; text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface2);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.panel-body { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+.list-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+}
+
+.list-row.is-draggable { cursor: grab; }
+.list-row.is-draggable.dragging { opacity: .45; }
+.drag-handle { color: var(--muted); font-size: 0.8rem; user-select: none; }
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  font-size: 0.62rem;
+  color: var(--text);
+}
+
+.badge.warn { border-color: var(--warn); color: var(--warn); }
+
+.tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: #252936;
+  font-size: 0.65rem;
+  cursor: pointer;
+}
+
+.tag.tag-input {
+  border-style: dashed;
+  cursor: text;
+  color: var(--muted);
+}
+
+.tag-input-field {
+  min-width: 80px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  outline: none;
+}
+
+.split-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stale-banner {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #3d2a1a;
+  background: #1f1810;
+  color: var(--warn);
+  font-size: 0.7rem;
+  animation: stalePop .22s ease-out;
+}
+
+@keyframes stalePop {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.exam-modal {
+  position: fixed;
+  inset: 0;
+  display: none;
+  z-index: 300;
+}
+
+.exam-modal.open { display: block; }
+
+.exam-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 6, 8, 0.65);
+}
+
+.exam-modal-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: min(460px, 100vw);
+  height: 100%;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform .22s ease;
+}
+
+.exam-modal.open .exam-modal-panel { transform: translateX(0); }
+
+.exam-modal-header {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: var(--surface2);
+}
+
+.exam-modal-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: auto;
+  flex: 1;
+}
+
+.exam-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+/* ─── form controls ───────────────────────────────────────── */
+label { font-size: 0.7rem; color: var(--muted); margin-bottom: 2px; display: block; }
+input, textarea, select {
+  width: 100%;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  padding: 7px 10px;
+  outline: none;
+  transition: border-color .15s;
+}
+input:focus, textarea:focus, select:focus { border-color: var(--accent2); }
+textarea { resize: vertical; min-height: 56px; }
+
+.field { display: flex; flex-direction: column; gap: 3px; }
+
+.toggle-row {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 0.75rem;
+}
+.toggle {
+  width: 36px; height: 20px;
+  background: var(--border);
+  border-radius: 10px; position: relative; cursor: pointer;
+  transition: background .2s;
+}
+.toggle.on { background: var(--accent); }
+.toggle::after {
+  content: '';
+  position: absolute;
+  width: 14px; height: 14px;
+  background: white; border-radius: 50%;
+  top: 3px; left: 3px;
+  transition: transform .2s;
+}
+.toggle.on::after { transform: translateX(16px); }
+
+/* ─── buttons ─────────────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 16px; border-radius: 6px;
+  font-family: var(--mono); font-size: 0.78rem; font-weight: 500;
+  cursor: pointer; border: none; transition: all .15s;
+  letter-spacing: .5px;
+}
+.btn-primary { background: var(--accent); color: #0e0f11; }
+.btn-primary:hover { background: #d8ff70; transform: translateY(-1px); }
+.btn-primary:active { transform: translateY(0); }
+.btn-secondary {
+  background: transparent; color: var(--text);
+  border: 1px solid var(--border);
+}
+.btn-secondary:hover { border-color: var(--accent2); color: var(--accent2); }
+.btn-sm { padding: 4px 10px; font-size: 0.7rem; }
+.btn-danger { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
+.btn-danger:hover { background: var(--warn); color: #0e0f11; }
+.btn-full { width: 100%; justify-content: center; }
+.btn:disabled { opacity: .4; pointer-events: none; }
+
+/* ─── stat pills ──────────────────────────────────────────── */
+.stats-bar {
+  display: flex; gap: 8px; flex-wrap: wrap;
+  padding: 10px 0;
+}
+.stat {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 12px;
+  display: flex; flex-direction: column; gap: 1px;
+}
+.stat-val { font-size: 1.1rem; font-weight: 500; color: var(--accent); }
+.stat-key { font-size: 0.6rem; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; }
+
+/* ─── timetable grid ──────────────────────────────────────── */
+#grid-area {
+  overflow: auto;
+  padding: 24px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+
+.grid-container { flex: 1; }
+
+.timetable-grid {
+  display: grid;
+  gap: 1px;
+  background: var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.grid-cell {
+  background: var(--surface);
+  padding: 8px;
+  min-height: 80px;
+  position: relative;
+  transition: background .15s;
+}
+.grid-cell.header-cell {
+  background: var(--surface2);
+  min-height: auto;
+  padding: 10px 12px;
+  display: flex; align-items: center; justify-content: center;
+}
+.cell-label {
+  font-size: 0.65rem; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--muted); text-align: center;
+}
+.slot-label {
+  font-size: 0.72rem; color: var(--text); font-weight: 500;
+  writing-mode: horizontal-tb;
+}
+.grid-cell.drop-target { background: #1e2a1a; outline: 2px dashed var(--accent); }
+.grid-cell.drop-over { background: #253020; }
+
+/* ─── exam cards ──────────────────────────────────────────── */
+.exam-card {
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  cursor: grab;
+  user-select: none;
+  transition: all .15s;
+  position: relative;
+  margin-bottom: 4px;
+}
+.exam-card:hover { border-color: var(--accent2); background: #1f2535; }
+.exam-card.dragging { opacity: .4; cursor: grabbing; }
+.exam-card.conflict { border-color: var(--warn) !important; }
+.exam-card .card-code {
+  font-size: 0.8rem; font-weight: 500; color: var(--accent);
+  letter-spacing: .5px;
+}
+.exam-card .card-meta {
+  font-size: 0.65rem; color: var(--muted); margin-top: 2px;
+}
+
+.room-pref {
+  color: var(--accent);
+  margin-left: 4px;
+  font-size: 0.72rem;
+}
+.exam-card .card-students {
+  font-size: 0.6rem; color: var(--accent2); margin-top: 3px;
+}
+.conflict-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--warn);
+  position: absolute; top: 6px; right: 8px;
+}
+
+/* ─── unscheduled pool ────────────────────────────────────── */
+#unscheduled {
+  min-height: 60px;
+  background: var(--surface2);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 10px;
+  display: flex; flex-wrap: wrap; gap: 6px; align-content: flex-start;
+}
+#unscheduled.drop-over { border-color: var(--accent); background: #1a1e16; }
+
+/* ─── benchmark chart ─────────────────────────────────────── */
+.bench-table {
+  width: 100%; border-collapse: collapse;
+  font-size: 0.72rem;
+}
+.bench-table th {
+  text-align: left; padding: 6px 8px;
+  font-size: 0.62rem; letter-spacing: 1.5px; text-transform: uppercase;
+  color: var(--muted); border-bottom: 1px solid var(--border);
+}
+.bench-table td {
+  padding: 7px 8px; border-bottom: 1px solid #1e2127;
+}
+.bench-table tr:hover td { background: var(--surface2); }
+.good { color: var(--accent); }
+.bad  { color: var(--warn); }
+
+/* ─── bar chart ───────────────────────────────────────────── */
+.bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.bar-label { font-size: 0.65rem; color: var(--muted); width: 120px; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-track { flex: 1; height: 14px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 3px; transition: width .6s cubic-bezier(.4,0,.2,1); }
+.bar-val { font-size: 0.65rem; color: var(--text); width: 60px; text-align: right; }
+
+/* ─── issue list ──────────────────────────────────────────── */
+.issue-item {
+  display: flex; gap: 8px; align-items: flex-start;
+  padding: 7px 10px; border-radius: 6px;
+  background: #1f1810; border: 1px solid #3d2a1a;
+  font-size: 0.72rem; line-height: 1.4;
+  color: var(--warn);
+}
+.issue-icon { flex-shrink: 0; margin-top: 1px; }
+
+/* ─── tabs ────────────────────────────────────────────────── */
+.tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border); }
+.tab {
+  padding: 10px 18px; font-size: 0.72rem; cursor: pointer;
+  color: var(--muted); border-bottom: 2px solid transparent;
+  transition: all .15s; letter-spacing: .5px;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab-panel { display: none; flex: 1; overflow: auto; }
+.tab-panel.active { display: flex; flex-direction: column; }
+
+/* ─── loading spinner ─────────────────────────────────────── */
+.spinner {
+  width: 20px; height: 20px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin .6s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── toast ───────────────────────────────────────────────── */
+#toast {
+  position: fixed; bottom: 24px; right: 24px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 10px 16px;
+  font-size: 0.78rem; color: var(--text);
+  transform: translateY(100px); opacity: 0;
+  transition: all .3s; z-index: 999;
+}
+#toast.show { transform: translateY(0); opacity: 1; }
+#toast.success { border-color: var(--accent); color: var(--accent); }
+#toast.error   { border-color: var(--warn);  color: var(--warn); }
+
+/* ─── soft-score bar ──────────────────────────────────────── */
+.score-display {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 0.75rem;
+}
+.score-num { font-size: 1.2rem; font-weight: 500; }
+.score-good { color: var(--accent); }
+.score-mid  { color: #f0c060; }
+.score-bad  { color: var(--warn); }
+
+/* ─── empty state ─────────────────────────────────────────── */
+.empty-state {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 12px;
+  color: var(--muted); text-align: center;
+  padding: 48px; flex: 1;
+}
+.empty-icon { font-size: 2.5rem; opacity: .4; }
+.empty-title { font-family: var(--serif); font-size: 1.2rem; }
+.empty-sub { font-size: 0.72rem; max-width: 280px; line-height: 1.6; }
+
+/* ─── CSV import area ─────────────────────────────────────── */
+.drop-zone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 20px; text-align: center;
+  color: var(--muted); font-size: 0.75rem;
+  cursor: pointer; transition: all .2s;
+}
+.drop-zone:hover, .drop-zone.over {
+  border-color: var(--accent2); color: var(--accent2);
+}
+
+/* ─── responsive tweaks ───────────────────────────────────── */
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; }
+  aside { border-right: none; border-bottom: 1px solid var(--border); max-height: 40vh; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <span class="logo-mark">ExamGrid</span>
+    <span class="logo-sub">Timetabling Agent</span>
+  </div>
+  <div class="header-actions">
+    <div id="solve-status" style="display:none">
+      <div class="spinner"></div>
+    </div>
+    <button class="btn btn-secondary btn-sm" onclick="loadSample()">Load Sample</button>
+    <button class="btn btn-primary" id="solve-btn" onclick="solveAndRender()">
+      ⚡ Solve
+    </button>
+  </div>
+</header>
+
+<main>
+  <!-- ── Sidebar ─────────────────────────────── -->
+  <aside>
+
+    <!-- AC-3 toggle -->
+    <div class="panel">
+      <div class="panel-header">Solver Settings</div>
+      <div class="panel-body">
+        <div class="toggle-row">
+          <span>AC-3 Propagation</span>
+          <div class="toggle on" id="ac3-toggle" onclick="this.classList.toggle('on')"></div>
+        </div>
+        <div style="font-size:.68rem;color:var(--muted);line-height:1.5">
+          Prunes impossible domain values before search begins — fewer backtracks.
+        </div>
+      </div>
+    </div>
+
+    <!-- Time slots -->
+    <div class="panel">
+      <div class="panel-header">
+        Time Slots
+        <button class="btn btn-secondary btn-sm" onclick="addSlot()">+ Add</button>
+      </div>
+      <div style="padding:10px 12px 4px;display:grid;grid-template-columns:1fr 112px 84px 84px auto;gap:6px;align-items:end">
+        <div class="field" style="margin:0">
+          <label>Day / label</label>
+          <input id="slot-day-input" placeholder="Mon" value="Mon">
+        </div>
+        <div class="field" style="margin:0">
+          <label>Date</label>
+          <input id="slot-date-input" type="date">
+        </div>
+        <div class="field" style="margin:0">
+          <label>Start</label>
+          <input id="slot-start-input" type="time" value="08:30">
+        </div>
+        <div class="field" style="margin:0">
+          <label>End</label>
+          <input id="slot-end-input" type="time" value="10:15">
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="addTimedSlot()">Timed</button>
+      </div>
+      <div style="padding:0 12px 8px;display:flex;flex-wrap:wrap;gap:6px">
+        <button class="btn btn-secondary btn-sm" onclick="addPresetTimedSlot(45)">45m</button>
+        <button class="btn btn-secondary btn-sm" onclick="addPresetTimedSlot(60)">60m</button>
+        <button class="btn btn-secondary btn-sm" onclick="addPresetTimedSlot(90)">90m</button>
+        <button class="btn btn-secondary btn-sm" onclick="addPresetTimedSlot(120)">120m</button>
+      </div>
+      <div style="padding:0 12px 8px;color:var(--muted);font-size:.62rem;letter-spacing:1px;text-transform:uppercase">
+        Drag rows to reorder slot columns. Use timed slots for finer schedules.
+      </div>
+      <div class="panel-body" id="slots-list"></div>
+    </div>
+
+    <!-- Rooms -->
+    <div class="panel">
+      <div class="panel-header">
+        Rooms
+        <button class="btn btn-secondary btn-sm" onclick="addRoom()">+ Add</button>
+      </div>
+      <div class="panel-body" id="rooms-list"></div>
+    </div>
+
+    <!-- Exams -->
+    <div class="panel">
+      <div class="panel-header">
+        Exams
+        <button class="btn btn-secondary btn-sm" onclick="addExam()">+ Add</button>
+      </div>
+      <div class="panel-body" id="exams-list"></div>
+    </div>
+
+    <!-- Lecturers -->
+    <div class="panel">
+      <div class="panel-header">Lecturers</div>
+      <div class="panel-body" id="lecturers-list"></div>
+    </div>
+
+    <!-- Students -->
+    <div class="panel">
+      <div class="panel-header">Students</div>
+      <div class="panel-body" id="students-list"></div>
+    </div>
+
+    <!-- CSV Import -->
+    <div class="panel">
+      <div class="panel-header">CSV Import</div>
+      <div class="panel-body">
+        <div class="drop-zone" id="csv-drop" onclick="document.getElementById('csv-input').click()"
+          ondragover="event.preventDefault();this.classList.add('over')"
+          ondragleave="this.classList.remove('over')"
+          ondrop="handleCSVDrop(event)">
+          Drop exams.csv here or click to browse
+        </div>
+        <input type="file" id="csv-input" accept=".csv" style="display:none" onchange="handleCSVFile(event)">
+        <div style="font-size:.65rem;color:var(--muted);line-height:1.6;margin-top:4px">
+          Columns: code, students (;-separated), lecturer,<br>
+          preferred_slots (optional), preferred_rooms (optional)
+        </div>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ── Main content ────────────────────────── -->
+  <div style="display:flex;flex-direction:column;overflow:hidden">
+    <div class="tabs">
+      <div class="tab active" onclick="switchTab('timetable',this)">Timetable</div>
+      <div class="tab" onclick="switchTab('bench',this)">Benchmark</div>
+    </div>
+
+    <!-- Timetable tab -->
+    <div class="tab-panel active" id="tab-timetable">
+      <div id="grid-area" style="padding:20px;overflow:auto;display:flex;flex-direction:column;gap:16px;flex:1">
+        <div class="stale-banner" id="stale-banner">⚠ Data changed — re-run Solve</div>
+        <div class="empty-state" id="empty-state">
+          <div class="empty-icon">🗓</div>
+          <div class="empty-title">No timetable yet</div>
+          <div class="empty-sub">Load sample data or add exams, rooms and slots, then hit Solve.</div>
+        </div>
+        <!-- Stats bar -->
+        <div id="stats-bar" style="display:none">
+          <div class="stats-bar" id="stats-pills"></div>
+          <div id="score-display"></div>
+          <div id="issues-list" style="display:flex;flex-direction:column;gap:6px;margin-top:8px"></div>
+        </div>
+        <!-- Unscheduled pool -->
+        <div id="unscheduled-wrap" style="display:none">
+          <div style="font-size:.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:6px">Unscheduled</div>
+          <div id="unscheduled"
+            ondragover="event.preventDefault();this.classList.add('drop-over')"
+            ondragleave="this.classList.remove('drop-over')"
+            ondrop="dropToUnscheduled(event)">
+          </div>
+        </div>
+        <!-- Grid -->
+        <div id="timetable-wrap" style="display:none">
+          <div style="font-size:.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">
+            DRAG CARDS TO RESCHEDULE — conflicts highlighted in
+            <span style="color:var(--warn)">orange</span>
+          </div>
+          <div id="timetable-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Benchmark tab -->
+    <div class="tab-panel" id="tab-bench">
+      <div style="padding:20px;display:flex;flex-direction:column;gap:16px;flex:1;overflow:auto">
+        <div style="display:flex;gap:10px;align-items:center">
+          <span style="font-size:.75rem;color:var(--muted)">Dataset sizes (exams):</span>
+          <input id="bench-sizes" value="6, 10, 14" style="width:160px">
+          <button class="btn btn-primary btn-sm" onclick="runBenchmark()">Run Benchmark</button>
+          <div id="bench-spinner" style="display:none"><div class="spinner"></div></div>
+        </div>
+        <div id="bench-results">
+          <div class="empty-state">
+            <div class="empty-icon">📊</div>
+            <div class="empty-title">No results yet</div>
+            <div class="empty-sub">Run the benchmark to compare AC-3 vs plain backtracking.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="toast"></div>
+
+<div class="exam-modal" id="exam-modal">
+  <div class="exam-modal-backdrop" onclick="closeExamEditor()"></div>
+  <div class="exam-modal-panel">
+    <div class="exam-modal-header">
+      <span id="exam-modal-title" style="font-size:.72rem;letter-spacing:2px;text-transform:uppercase;color:var(--muted)">Edit Exam</span>
+      <button class="btn btn-secondary btn-sm" onclick="closeExamEditor()">Close</button>
+    </div>
+    <div class="exam-modal-body" id="exam-modal-body"></div>
+  </div>
+</div>
+
+<script>
+// ─── State ────────────────────────────────────────────────────────
+const API = window.location.origin;
+
+let state = {
+  exams: [], rooms: [], time_slots: [],
+  assignment: {},   // { code: [slot, room] }
+  issues: [],
+  soft_score: null,
+  dragging: null,   // exam code being dragged
+  needs_resolve: false,
+};
+
+const ui = {
+  examEditorIndex: null,
+  slotDragIndex: null,
+  lecturers: [],
+  students: [],
+};
+
+// ─── Init ─────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  loadSample();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (document.getElementById('exam-modal').classList.contains('open')) {
+    closeExamEditor();
+  }
+});
+
+async function loadSample() {
+  try {
+    const r = await fetch(`${API}/sample`);
+    const data = await r.json();
+    hydrateStateFromPayload(data);
+    renderSidebar();
+    showEmpty();
+    toast('Sample data loaded', 'success');
+  } catch {
+    // offline — use embedded sample
+    hydrateStateFromPayload(embeddedSample());
+    renderSidebar();
+    showEmpty();
+  }
+}
+
+function hydrateStateFromPayload(payload) {
+  const safePayload = payload || {};
+  state.exams = normalizeExams(safePayload.exams);
+  state.rooms = normalizeRooms(safePayload.rooms);
+  state.time_slots = normalizeSlots(safePayload.time_slots);
+  state.assignment = {};
+  state.issues = [];
+  state.soft_score = null;
+  state.needs_resolve = false;
+  state.dragging = null;
+  ui.examEditorIndex = null;
+  ui.slotDragIndex = null;
+}
+
+function normalizeExams(exams) {
+  return Array.isArray(exams) ? exams.map(ex => ({
+    code: String(ex?.code ?? '').trim(),
+    students: Array.isArray(ex?.students) ? ex.students.map(String) : [],
+    lecturer: String(ex?.lecturer ?? '').trim(),
+    preferred_slots: Array.isArray(ex?.preferred_slots) ? ex.preferred_slots.map(String) : [],
+    preferred_rooms: Array.isArray(ex?.preferred_rooms) ? ex.preferred_rooms.map(String) : [],
+  })).filter(ex => ex.code) : [];
+}
+
+function normalizeRooms(rooms) {
+  return Array.isArray(rooms) ? rooms.map(room => ({
+    name: String(room?.name ?? '').trim(),
+    capacity: Number.isFinite(Number(room?.capacity)) ? Math.max(1, Number(room.capacity)) : 1,
+    preferred: !!room?.preferred,
+  })).filter(room => room.name) : [];
+}
+
+function normalizeSlots(slots) {
+  return Array.isArray(slots) ? slots.map(slot => String(slot).trim()).filter(Boolean) : [];
+}
+
+function embeddedSample() {
+  return {
+    exams: [
+      { code:'CSC101', students:['S1','S2','S3','S4','S5','S6'], lecturer:'Dr. Amina',   preferred_slots:['Day 1 Morning'], preferred_rooms:[] },
+      { code:'MAT102', students:['S4','S5','S6','S7','S8'],      lecturer:'Dr. Kamau',   preferred_slots:[], preferred_rooms:[] },
+      { code:'PHY103', students:['S1','S7','S8','S9'],           lecturer:'Dr. Otieno',  preferred_slots:[], preferred_rooms:['Hall-A'] },
+      { code:'ENG104', students:['S2','S3','S9','S10'],          lecturer:'Dr. Njeri',   preferred_slots:[], preferred_rooms:[] },
+      { code:'STA105', students:['S5','S8','S10','S11'],         lecturer:'Dr. Amina',   preferred_slots:[], preferred_rooms:[] },
+      { code:'BUS106', students:['S6','S9','S11','S12'],         lecturer:'Dr. Mwangi',  preferred_slots:[], preferred_rooms:[] },
+    ],
+    rooms: [
+      { name:'Hall-A', capacity:120, preferred:true },
+      { name:'Hall-B', capacity:80, preferred:false },
+      { name:'Room-C', capacity:40, preferred:false },
+    ],
+    time_slots: [
+      'Mon 08:30-10:15',
+      'Mon 10:30-12:15',
+      'Mon 13:30-15:15',
+      'Tue 08:30-10:15',
+      'Tue 10:30-12:15',
+      'Tue 13:30-15:15',
+    ],
+  };
+}
+
+// ─── Sidebar rendering ────────────────────────────────────────────
+function renderSidebar() {
+  renderSlotsPanel();
+  renderRoomsPanel();
+  renderExamsPanel();
+  renderLecturersPanel();
+  renderStudentsPanel();
+  renderStaleBanner();
+}
+
+function ensurePanelBodyVisible(id) {
+  const panel = document.getElementById(id);
+  if (!panel) return null;
+  panel.style.display = 'flex';
+  panel.style.flexDirection = 'column';
+  return panel;
+}
+
+function renderSlotsPanel() {
+  const sl = ensurePanelBodyVisible('slots-list');
+  if (!sl) return;
+  const slots = Array.isArray(state.time_slots) ? state.time_slots : [];
+  sl.innerHTML = slots.map((s,i) => `
+    <div class="list-row is-draggable"
+      draggable="true"
+      ondragstart="slotDragStart(event, ${i})"
+      ondragover="slotDragOver(event, ${i})"
+      ondrop="slotDrop(event, ${i})"
+      ondragend="slotDragEnd()">
+      <span class="drag-handle">⋮⋮</span>
+      <input value="${esc(s)}" onchange="updateSlotName(${i}, this.value)" style="flex:1">
+      <button class="btn btn-danger btn-sm" onclick="removeSlot(${i})">✕</button>
+    </div>`).join('');
+
+  if (!slots.length) {
+    sl.innerHTML = '<div style="font-size:.7rem;color:var(--muted)">No slots yet</div>';
+  }
+}
+
+function renderRoomsPanel() {
+  const rl = ensurePanelBodyVisible('rooms-list');
+  if (!rl) return;
+  const rooms = Array.isArray(state.rooms) ? state.rooms : [];
+  rl.innerHTML = rooms.map((r,i) => `
+    <div class="list-row">
+      <input value="${esc(r.name)}" onchange="updateRoomName(${i}, this.value)" style="flex:1">
+      <input type="number" min="1" value="${r.capacity}" onchange="updateRoomCapacity(${i}, this.value)" style="width:74px">
+      <button class="btn btn-secondary btn-sm" title="Preferred room" onclick="toggleRoomPreferred(${i})">${r.preferred ? '★' : '☆'}</button>
+      <button class="btn btn-danger btn-sm" onclick="removeRoom(${i})">✕</button>
+    </div>`).join('');
+
+  if (!rooms.length) {
+    rl.innerHTML = '<div style="font-size:.7rem;color:var(--muted)">No rooms yet</div>';
+  }
+}
+
+function renderExamsPanel() {
+  const el = ensurePanelBodyVisible('exams-list');
+  if (!el) return;
+  const exams = Array.isArray(state.exams) ? state.exams : [];
+  el.innerHTML = exams.map((e,i) => `
+    <div class="exam-list-row">
+      <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span style="color:var(--accent);font-size:.78rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(e.code || 'Untitled')}</span>
+        <span style="color:var(--muted);font-size:.62rem">${Array.isArray(e.students) ? e.students.length : 0} students · ${esc(e.lecturer || 'No lecturer')}</span>
+      </div>
+      <div style="display:flex;gap:6px;flex-shrink:0">
+        <button class="btn btn-secondary btn-sm" onclick="openExamEditor(${i})">Edit</button>
+        <button class="btn btn-secondary btn-sm" onclick="duplicateExam(${i})">Dup</button>
+        <button class="btn btn-danger btn-sm" onclick="removeExam(${i})">Del</button>
+      </div>
+    </div>`).join('');
+
+  if (!exams.length) {
+    el.innerHTML = '<div style="font-size:.7rem;color:var(--muted)">No exams yet</div>';
+  }
+}
+
+function renderLecturersPanel() {
+  const ll = ensurePanelBodyVisible('lecturers-list');
+  if (!ll) return;
+  ui.lecturers = deriveLecturers();
+  ll.innerHTML = ui.lecturers.length === 0
+    ? '<div style="font-size:.7rem;color:var(--muted)">No lecturers yet</div>'
+    : ui.lecturers.map((l,i) => `
+      <div class="list-row" style="align-items:flex-start;flex-direction:column;gap:6px">
+        <div style="display:flex;justify-content:space-between;align-items:center;width:100%">
+          <span style="font-size:.75rem;color:var(--text)">${esc(l.name || '(Unassigned)')}</span>
+          <span class="badge">${l.count} exams</span>
+        </div>
+        <div style="display:flex;gap:6px;width:100%">
+          <input id="lecturer-rename-${i}" value="${esc(l.name)}" placeholder="New lecturer name">
+          <button class="btn btn-secondary btn-sm" onclick="renameLecturerByIndex(${i})">Rename</button>
+        </div>
+      </div>`).join('');
+}
+
+function renderStudentsPanel() {
+  const st = ensurePanelBodyVisible('students-list');
+  if (!st) return;
+  ui.students = deriveStudents();
+  const conflicts = getStudentConflictSet();
+  st.innerHTML = ui.students.length === 0
+    ? '<div style="font-size:.7rem;color:var(--muted)">No students yet</div>'
+    : ui.students.map((s,i) => `
+      <div class="list-row" style="align-items:flex-start;flex-direction:column;gap:6px">
+        <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px">
+          <span style="font-size:.75rem;color:var(--accent2)">${esc(s.id)}</span>
+          ${conflicts.has(s.id) ? '<span class="badge warn">Double-booked</span>' : ''}
+        </div>
+        <div class="chips">${s.exams.map(code => `<span class="badge">${esc(code)}</span>`).join('')}</div>
+        <div class="split-row" style="width:100%">
+          <input id="student-rename-${i}" value="${esc(s.id)}" placeholder="New student ID">
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-secondary btn-sm" onclick="renameStudentByIndex(${i})">Rename</button>
+            <button class="btn btn-danger btn-sm" onclick="removeStudentByIndex(${i})">Remove</button>
+          </div>
+        </div>
+      </div>`).join('');
+}
+
+function renderStaleBanner() {
+  const el = document.getElementById('stale-banner');
+  if (!el) return;
+  el.style.display = state.needs_resolve ? 'flex' : 'none';
+}
+
+function markDataStale() {
+  state.assignment = {};
+  state.issues = [];
+  state.soft_score = null;
+  state.needs_resolve = true;
+  showEmpty();
+}
+
+function makeUniqueName(base, existing) {
+  if (!existing.has(base)) return base;
+  let n = 2;
+  while (existing.has(`${base} ${n}`)) n += 1;
+  return `${base} ${n}`;
+}
+
+function makeUniqueCode(base, ignoreIndex = -1) {
+  const existing = new Set(state.exams
+    .map((e, i) => i === ignoreIndex ? null : String(e.code || '').trim())
+    .filter(Boolean));
+  if (!existing.has(base)) return base;
+  let n = 2;
+  while (existing.has(`${base}_${n}`)) n += 1;
+  return `${base}_${n}`;
+}
+
+function slotDragStart(e, i) {
+  ui.slotDragIndex = i;
+  e.currentTarget.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+}
+
+function slotDragOver(e, i) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  if (ui.slotDragIndex === null || ui.slotDragIndex === i) return;
+}
+
+function slotDrop(e, i) {
+  e.preventDefault();
+  if (ui.slotDragIndex === null || ui.slotDragIndex === i) return;
+  const [moved] = state.time_slots.splice(ui.slotDragIndex, 1);
+  state.time_slots.splice(i, 0, moved);
+  renderSidebar();
+  if (Object.keys(state.assignment).length) validateCurrent();
+  else showEmpty();
+}
+
+function slotDragEnd() {
+  ui.slotDragIndex = null;
+  document.querySelectorAll('.list-row.dragging').forEach(el => el.classList.remove('dragging'));
+}
+
+function addSlot() {
+  const name = makeUniqueName('New Slot', new Set(state.time_slots));
+  state.time_slots.push(name);
+  markDataStale();
+  renderSidebar();
+}
+
+function addTimedSlot() {
+  const day = (document.getElementById('slot-day-input')?.value || '').trim();
+  const date = (document.getElementById('slot-date-input')?.value || '').trim();
+  const start = (document.getElementById('slot-start-input')?.value || '').trim();
+  const end = (document.getElementById('slot-end-input')?.value || '').trim();
+  if (!day || !start || !end) {
+    toast('Enter a day, start time, and end time', 'error');
+    return;
+  }
+  const label = date ? `${day} ${date} ${start}-${end}` : `${day} ${start}-${end}`;
+  const unique = makeUniqueName(label, new Set(state.time_slots));
+  state.time_slots.push(unique);
+  markDataStale();
+  renderSidebar();
+}
+
+function addPresetTimedSlot(minutes) {
+  const day = (document.getElementById('slot-day-input')?.value || '').trim();
+  const date = (document.getElementById('slot-date-input')?.value || '').trim();
+  const start = (document.getElementById('slot-start-input')?.value || '').trim();
+  if (!day || !start) {
+    toast('Enter a day and start time first', 'error');
+    return;
+  }
+
+  const end = addMinutesToTime(start, minutes);
+  const label = date ? `${day} ${date} ${start}-${end}` : `${day} ${start}-${end}`;
+  const unique = makeUniqueName(label, new Set(state.time_slots));
+  state.time_slots.push(unique);
+  markDataStale();
+  renderSidebar();
+}
+
+function addMinutesToTime(timeText, minutesToAdd) {
+  const [hours, minutes] = String(timeText).split(':').map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return timeText;
+  const totalMinutes = hours * 60 + minutes + minutesToAdd;
+  const normalized = ((totalMinutes % 1440) + 1440) % 1440;
+  const outHours = String(Math.floor(normalized / 60)).padStart(2, '0');
+  const outMinutes = String(normalized % 60).padStart(2, '0');
+  return `${outHours}:${outMinutes}`;
+}
+
+function updateSlotName(i, value) {
+  const next = value.trim() || `Slot ${i+1}`;
+  const old = state.time_slots[i];
+  state.time_slots[i] = next;
+  Object.keys(state.assignment).forEach(code => {
+    if (state.assignment[code][0] === old) state.assignment[code][0] = next;
+  });
+  renderSidebar();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function removeSlot(i) {
+  if (!confirm('Remove this time slot? Existing timetable will be cleared.')) return;
+  state.time_slots.splice(i, 1);
+  markDataStale();
+  renderSidebar();
+}
+
+function addRoom() {
+  const name = makeUniqueName('Room-X', new Set(state.rooms.map(r => r.name)));
+  state.rooms.push({ name, capacity: 30, preferred: false });
+  markDataStale();
+  renderSidebar();
+}
+
+function updateRoomName(i, value) {
+  const next = value.trim() || `Room-${i+1}`;
+  const old = state.rooms[i].name;
+  state.rooms[i].name = next;
+  Object.keys(state.assignment).forEach(code => {
+    if (state.assignment[code][1] === old) state.assignment[code][1] = next;
+  });
+  state.exams.forEach(ex => {
+    ex.preferred_rooms = (ex.preferred_rooms || []).map(r => r === old ? next : r);
+  });
+  renderSidebar();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function updateRoomCapacity(i, value) {
+  state.rooms[i].capacity = Math.max(1, parseInt(value, 10) || 1);
+  renderSidebar();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function toggleRoomPreferred(i) {
+  state.rooms[i].preferred = !state.rooms[i].preferred;
+  renderSidebar();
+  if (Object.keys(state.assignment).length) renderGrid();
+}
+
+function removeRoom(i) {
+  if (!confirm('Remove this room? Existing timetable will be cleared.')) return;
+  const removedName = state.rooms[i].name;
+  state.rooms.splice(i, 1);
+  state.exams.forEach(ex => {
+    ex.preferred_rooms = (ex.preferred_rooms || []).filter(r => r !== removedName);
+  });
+  markDataStale();
+  renderSidebar();
+}
+
+function addExam() {
+  const code = makeUniqueCode('NEW101');
+  state.exams.push({ code, students: [], lecturer: '', preferred_slots: [], preferred_rooms: [] });
+  markDataStale();
+  renderSidebar();
+  openExamEditor(state.exams.length - 1);
+}
+
+function duplicateExam(i) {
+  const src = state.exams[i];
+  const newCode = makeUniqueCode((src.code || 'EXAM') + '_COPY');
+  state.exams.push({
+    code: newCode,
+    lecturer: src.lecturer || '',
+    students: [...(src.students || [])],
+    preferred_slots: [...(src.preferred_slots || [])],
+    preferred_rooms: [...(src.preferred_rooms || [])],
+  });
+  markDataStale();
+  renderSidebar();
+  openExamEditor(state.exams.length - 1);
+}
+
+function removeExam(i) {
+  const ex = state.exams[i];
+  if (!confirm(`Delete exam ${ex.code || '(untitled)'}?`)) return;
+  state.exams.splice(i, 1);
+  if (ui.examEditorIndex === i) closeExamEditor();
+  if (ui.examEditorIndex !== null && ui.examEditorIndex > i) ui.examEditorIndex -= 1;
+  markDataStale();
+  renderSidebar();
+}
+
+function openExamEditor(i) {
+  ui.examEditorIndex = i;
+  renderExamModal();
+  document.getElementById('exam-modal').classList.add('open');
+}
+
+function closeExamEditor() {
+  ui.examEditorIndex = null;
+  document.getElementById('exam-modal').classList.remove('open');
+}
+
+function renderExamModal() {
+  const i = ui.examEditorIndex;
+  if (i === null || !state.exams[i]) return;
+  const ex = state.exams[i];
+  const body = document.getElementById('exam-modal-body');
+  document.getElementById('exam-modal-title').textContent = `Edit Exam · ${ex.code || 'Untitled'}`;
+
+  body.innerHTML = `
+    <div class="field">
+      <label>Code</label>
+      <input value="${esc(ex.code)}" onchange="updateExamCode(this.value)">
+    </div>
+    <div class="field">
+      <label>Lecturer</label>
+      <input value="${esc(ex.lecturer || '')}" onchange="updateExamLecturer(this.value)">
+    </div>
+    <div class="field">
+      <label>Students</label>
+      <div class="tags-wrap" id="students-tags-wrap">
+        ${(ex.students || []).map((s, idx) => `<span class="tag" onclick="removeExamStudent(${idx})" title="Remove">${esc(s)} ✕</span>`).join('')}
+        <span class="tag tag-input">
+          <input id="student-tag-input" class="tag-input-field" placeholder="Type ID + Enter" onkeydown="handleStudentTagKey(event)">
+        </span>
+      </div>
+    </div>
+    <div class="field">
+      <label>Preferred Slots (comma-separated)</label>
+      <input value="${esc((ex.preferred_slots || []).join(', '))}" onchange="updateExamPreferredSlots(this.value)">
+    </div>
+    <div class="field">
+      <label>Preferred Rooms (comma-separated)</label>
+      <input value="${esc((ex.preferred_rooms || []).join(', '))}" onchange="updateExamPreferredRooms(this.value)">
+    </div>
+    <div style="display:flex;gap:8px;margin-top:6px">
+      <button class="btn btn-secondary" onclick="duplicateExam(${i})">Duplicate exam</button>
+      <button class="btn btn-danger" onclick="removeExam(${i})">Delete exam</button>
+    </div>
+  `;
+}
+
+function updateExamCode(value) {
+  const i = ui.examEditorIndex;
+  if (i === null) return;
+  const next = value.trim() || `EXAM_${i+1}`;
+  const old = state.exams[i].code;
+  const unique = makeUniqueCode(next, i);
+  state.exams[i].code = unique;
+  if (old && old !== unique && state.assignment[old]) {
+    state.assignment[unique] = state.assignment[old];
+    delete state.assignment[old];
+  }
+  renderSidebar();
+  renderExamModal();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function updateExamLecturer(value) {
+  const i = ui.examEditorIndex;
+  if (i === null) return;
+  state.exams[i].lecturer = value.trim();
+  renderSidebar();
+  renderExamModal();
+}
+
+function parseCommaList(raw) {
+  return raw.split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function updateExamPreferredSlots(value) {
+  const i = ui.examEditorIndex;
+  if (i === null) return;
+  state.exams[i].preferred_slots = parseCommaList(value);
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function updateExamPreferredRooms(value) {
+  const i = ui.examEditorIndex;
+  if (i === null) return;
+  state.exams[i].preferred_rooms = parseCommaList(value);
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function handleStudentTagKey(e) {
+  if (e.key === 'Enter' || e.key === ',') {
+    e.preventDefault();
+    const value = e.target.value.trim().replace(/,$/, '');
+    if (!value) return;
+    const i = ui.examEditorIndex;
+    if (i === null) return;
+    const set = new Set(state.exams[i].students || []);
+    set.add(value);
+    state.exams[i].students = Array.from(set);
+    e.target.value = '';
+    renderSidebar();
+    renderExamModal();
+    if (Object.keys(state.assignment).length) validateCurrent();
+  }
+}
+
+function removeExamStudent(studentIndex) {
+  const i = ui.examEditorIndex;
+  if (i === null) return;
+  state.exams[i].students.splice(studentIndex, 1);
+  renderSidebar();
+  renderExamModal();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function deriveLecturers() {
+  const m = new Map();
+  (Array.isArray(state.exams) ? state.exams : []).forEach(ex => {
+    const key = (ex.lecturer || '').trim();
+    m.set(key, (m.get(key) || 0) + 1);
+  });
+  return Array.from(m.entries())
+    .map(([name, count]) => ({ name, count }))
+    .sort((a, b) => safeText(a.name).localeCompare(safeText(b.name)));
+}
+
+function renameLecturerByIndex(i) {
+  const src = ui.lecturers[i];
+  if (!src) return;
+  const input = document.getElementById(`lecturer-rename-${i}`);
+  const next = (input?.value || '').trim();
+  state.exams.forEach(ex => {
+    if ((ex.lecturer || '').trim() === src.name) ex.lecturer = next;
+  });
+  renderSidebar();
+  if (ui.examEditorIndex !== null) renderExamModal();
+}
+
+function deriveStudents() {
+  const m = new Map();
+  (Array.isArray(state.exams) ? state.exams : []).forEach(ex => {
+    (ex.students || []).forEach(studentId => {
+      if (!m.has(studentId)) m.set(studentId, new Set());
+      m.get(studentId).add(ex.code);
+    });
+  });
+  return Array.from(m.entries())
+    .map(([id, exams]) => ({ id, exams: Array.from(exams).sort() }))
+    .sort((a, b) => safeText(a.id).localeCompare(safeText(b.id)));
+}
+
+function safeText(value) {
+  return String(value ?? '');
+}
+
+function getStudentConflictSet() {
+  const perStudent = new Map();
+  Object.entries(state.assignment).forEach(([code, [slot]]) => {
+    const ex = (Array.isArray(state.exams) ? state.exams : []).find(e => e.code === code);
+    if (!ex) return;
+    (ex.students || []).forEach(studentId => {
+      if (!perStudent.has(studentId)) perStudent.set(studentId, new Map());
+      const slotMap = perStudent.get(studentId);
+      slotMap.set(slot, (slotMap.get(slot) || 0) + 1);
+    });
+  });
+  const conflicts = new Set();
+  perStudent.forEach((slotMap, studentId) => {
+    if (Array.from(slotMap.values()).some(v => v > 1)) conflicts.add(studentId);
+  });
+  return conflicts;
+}
+
+function renameStudentByIndex(i) {
+  const src = ui.students[i];
+  if (!src) return;
+  const input = document.getElementById(`student-rename-${i}`);
+  const next = (input?.value || '').trim();
+  if (!next) return;
+  state.exams.forEach(ex => {
+    ex.students = (ex.students || []).map(s => s === src.id ? next : s);
+    ex.students = Array.from(new Set(ex.students));
+  });
+  renderSidebar();
+  if (ui.examEditorIndex !== null) renderExamModal();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+function removeStudentByIndex(i) {
+  const src = ui.students[i];
+  if (!src) return;
+  if (!confirm(`Remove student ${src.id} from all exams?`)) return;
+  state.exams.forEach(ex => {
+    ex.students = (ex.students || []).filter(s => s !== src.id);
+  });
+  renderSidebar();
+  if (ui.examEditorIndex !== null) renderExamModal();
+  if (Object.keys(state.assignment).length) validateCurrent();
+}
+
+// ─── Solve ────────────────────────────────────────────────────────
+async function solveAndRender() {
+  const useAC3 = document.getElementById('ac3-toggle').classList.contains('on');
+  document.getElementById('solve-status').style.display = '';
+  document.getElementById('solve-btn').disabled = true;
+
+  const payload = {
+    exams: state.exams,
+    rooms: state.rooms,
+    time_slots: state.time_slots,
+    use_ac3: useAC3,
+  };
+
+  try {
+    const r = await fetch(`${API}/solve`, {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await r.json();
+
+    if (!data.solved) {
+      toast('No valid timetable found — try adding more slots or rooms.', 'error');
+      showStats(data.stats, null, []);
+      return;
+    }
+
+    state.assignment = {};
+    data.timetable.forEach(row => { state.assignment[row.exam_code] = [row.time_slot, row.room]; });
+    state.issues = data.issues;
+    state.soft_score = data.soft_score;
+    state.needs_resolve = false;
+    renderSidebar();
+    renderStaleBanner();
+
+    showStats(data.stats, data.soft_score, data.issues);
+    renderGrid();
+    toast(`Solved in ${data.stats.time_s.toFixed(4)}s`, 'success');
+  } catch(e) {
+    toast('Server error — is the Python server running?', 'error');
+  } finally {
+    document.getElementById('solve-status').style.display = 'none';
+    document.getElementById('solve-btn').disabled = false;
+  }
+}
+
+// ─── Live validate after drag ─────────────────────────────────────
+async function validateCurrent() {
+  const assignmentRaw = {};
+  Object.entries(state.assignment).forEach(([k,v]) => assignmentRaw[k] = v);
+
+  try {
+    const r = await fetch(`${API}/validate`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        exams: state.exams, rooms: state.rooms,
+        time_slots: state.time_slots, assignment: assignmentRaw
+      })
+    });
+    const data = await r.json();
+    state.issues    = data.issues;
+    state.soft_score = data.soft_score;
+    showStats(null, data.soft_score, data.issues);
+    renderSidebar();
+    renderGrid(); // re-render to update conflict highlights
+  } catch {}
+}
+
+// ─── Grid rendering ───────────────────────────────────────────────
+function renderGrid() {
+  renderStaleBanner();
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('timetable-wrap').style.display = '';
+  document.getElementById('unscheduled-wrap').style.display = '';
+  document.getElementById('stats-bar').style.display = '';
+
+  const slots = state.time_slots;
+  const rooms = state.rooms;
+  const conflictCodes = new Set();
+  state.issues.forEach(issue => {
+    const matches = issue.match(/\b([A-Z]{2,}\d{3})\b/g);
+    if (matches) matches.forEach(c => conflictCodes.add(c));
+  });
+
+  // Build reverse lookup: cell (slot|room) → exam code
+  const cellMap = {};
+  Object.entries(state.assignment).forEach(([code, [slot, room]]) => {
+    cellMap[`${slot}||${room}`] = code;
+  });
+  const scheduledCodes = new Set(Object.keys(state.assignment));
+
+  // Unscheduled
+  const unscheduled = state.exams.filter(e => !scheduledCodes.has(e.code));
+  const up = document.getElementById('unscheduled');
+  up.innerHTML = unscheduled.length === 0
+    ? '<span style="color:var(--muted);font-size:.7rem">All exams scheduled</span>'
+    : unscheduled.map(e => examCardHTML(e, conflictCodes.has(e.code))).join('');
+
+  // Grid: cols = rooms, rows = slots (+ header row)
+  const grid = document.getElementById('timetable-grid');
+  const numCols = rooms.length + 1;
+  grid.style.gridTemplateColumns = `120px ${rooms.map(() => '1fr').join(' ')}`;
+  grid.className = 'timetable-grid';
+
+  let html = '';
+
+  // Header row
+  html += `<div class="grid-cell header-cell"><span class="cell-label">Slot / Room</span></div>`;
+  rooms.forEach(r => {
+    html += `<div class="grid-cell header-cell"><span class="cell-label">${esc(r.name)}${r.preferred ? '<span class="room-pref">★</span>' : ''}<br><span style="color:var(--accent2)">${r.capacity} seats</span></span></div>`;
+  });
+
+  // Data rows
+  slots.forEach(slot => {
+    html += `<div class="grid-cell header-cell" style="justify-content:flex-start;padding-left:12px"><span class="slot-label">${esc(slot)}</span></div>`;
+    rooms.forEach(room => {
+      const key = `${slot}||${room.name}`;
+      const examCode = cellMap[key];
+      const examObj = examCode ? state.exams.find(e => e.code === examCode) : null;
+      const hasConflict = examCode && conflictCodes.has(examCode);
+      html += `
+        <div class="grid-cell drop-target"
+          data-slot="${esc(slot)}" data-room="${esc(room.name)}"
+          ondragover="cellDragOver(event,this)"
+          ondragleave="this.classList.remove('drop-over')"
+          ondrop="dropToCell(event,this)">
+          ${examObj ? examCardHTML(examObj, hasConflict) : ''}
+        </div>`;
+    });
+  });
+
+  grid.innerHTML = html;
+  attachDragListeners();
+}
+
+function examCardHTML(exam, conflict) {
+  return `
+    <div class="exam-card${conflict?' conflict':''}"
+      draggable="true" data-code="${esc(exam.code)}">
+      ${conflict ? '<div class="conflict-dot"></div>' : ''}
+      <div class="card-code">${esc(exam.code)}</div>
+      <div class="card-meta">${esc(exam.lecturer)}</div>
+      <div class="card-students">👥 ${exam.students.length} students</div>
+    </div>`;
+}
+
+function attachDragListeners() {
+  document.querySelectorAll('.exam-card[draggable]').forEach(card => {
+    card.addEventListener('dragstart', e => {
+      state.dragging = card.dataset.code;
+      card.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('dragging');
+      state.dragging = null;
+    });
+  });
+}
+
+function cellDragOver(e, cell) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  cell.classList.add('drop-over');
+}
+
+function dropToCell(e, cell) {
+  e.preventDefault();
+  cell.classList.remove('drop-over');
+  if (!state.dragging) return;
+  const slot = cell.dataset.slot;
+  const room = cell.dataset.room;
+
+  // If there was an exam already in that cell, swap or displace to unscheduled
+  const existingCode = Object.entries(state.assignment)
+    .find(([c, [s, r]]) => s === slot && r === room)?.[0];
+
+  const oldAssignment = state.assignment[state.dragging];
+
+  if (existingCode && existingCode !== state.dragging) {
+    // Swap: put the displaced exam where the dragged one was
+    if (oldAssignment) {
+      state.assignment[existingCode] = oldAssignment;
+    } else {
+      delete state.assignment[existingCode];
+    }
+  }
+
+  state.assignment[state.dragging] = [slot, room];
+  validateCurrent();
+}
+
+function dropToUnscheduled(e) {
+  e.preventDefault();
+  document.getElementById('unscheduled').classList.remove('drop-over');
+  if (!state.dragging) return;
+  delete state.assignment[state.dragging];
+  validateCurrent();
+}
+
+// ─── Stats display ────────────────────────────────────────────────
+function showStats(stats, softScore, issues) {
+  document.getElementById('stats-bar').style.display = '';
+  const pills = document.getElementById('stats-pills');
+
+  if (stats) {
+    pills.innerHTML = [
+      ['Time',       `${stats.time_s?.toFixed(4) ?? '–'}s`],
+      ['Nodes',      stats.nodes ?? '–'],
+      ['Backtracks', stats.backtracks ?? '–'],
+      ['AC-3 pruned',stats.ac3_pruned ?? '–'],
+    ].map(([k,v]) => `
+      <div class="stat">
+        <div class="stat-val">${v}</div>
+        <div class="stat-key">${k}</div>
+      </div>`).join('');
+  }
+
+  // Soft score
+  const sd = document.getElementById('score-display');
+  if (softScore !== null && softScore !== undefined) {
+    const cls = softScore === 0 ? 'score-good' : softScore < 15 ? 'score-mid' : 'score-bad';
+    sd.innerHTML = `
+      <div class="score-display">
+        <span style="color:var(--muted);font-size:.7rem">Soft score</span>
+        <span class="score-num ${cls}">${softScore}</span>
+        <span style="color:var(--muted);font-size:.7rem">
+          ${softScore === 0 ? '✓ All preferences satisfied' : 'lower = better'}
+        </span>
+      </div>`;
+  }
+
+  // Issues
+  const il = document.getElementById('issues-list');
+  il.innerHTML = issues.length === 0 ? '' : issues.map(i => `
+    <div class="issue-item">
+      <span class="issue-icon">⚠</span>
+      <span>${esc(i)}</span>
+    </div>`).join('');
+}
+
+function showEmpty() {
+  renderStaleBanner();
+  document.getElementById('empty-state').style.display = '';
+  document.getElementById('timetable-wrap').style.display = 'none';
+  document.getElementById('unscheduled-wrap').style.display = 'none';
+  document.getElementById('stats-bar').style.display = 'none';
+}
+
+// ─── Benchmark ────────────────────────────────────────────────────
+async function runBenchmark() {
+  const sizesRaw = document.getElementById('bench-sizes').value;
+  const sizes = sizesRaw.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n) && n > 0);
+  if (!sizes.length) { toast('Enter valid sizes', 'error'); return; }
+
+  document.getElementById('bench-spinner').style.display = '';
+  document.getElementById('bench-results').innerHTML = '<div style="color:var(--muted);padding:20px;text-align:center">Running… this may take a few seconds</div>';
+
+  try {
+    const r = await fetch(`${API}/benchmark`, {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ sizes })
+    });
+    const data = await r.json();
+    renderBenchResults(data.results);
+  } catch {
+    document.getElementById('bench-results').innerHTML = '<div style="color:var(--warn);padding:20px">Server error</div>';
+  } finally {
+    document.getElementById('bench-spinner').style.display = 'none';
+  }
+}
+
+function renderBenchResults(results) {
+  const maxTime = Math.max(...results.map(r => r.time_s), 0.001);
+  const maxNodes = Math.max(...results.map(r => r.nodes), 1);
+
+  const tableRows = results.map(r => `
+    <tr>
+      <td>${esc(r.label)}</td>
+      <td>${r.exams}</td>
+      <td>${r.use_ac3 ? '<span class="good">✓</span>' : '<span class="bad">✗</span>'}</td>
+      <td>${r.solved ? '<span class="good">✓</span>' : '<span class="bad">✗</span>'}</td>
+      <td>${r.time_s.toFixed(6)}s</td>
+      <td>${r.nodes}</td>
+      <td>${r.backtracks}</td>
+      <td>${r.ac3_pruned}</td>
+      <td>${r.soft_score ?? '–'}</td>
+    </tr>`).join('');
+
+  const timeRows = results.map(r => `
+    <div class="bar-row">
+      <div class="bar-label" title="${r.label}">${r.label}</div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${(r.time_s/maxTime*100).toFixed(1)}%;background:${r.use_ac3?'var(--accent)':'var(--warn)'}"></div>
+      </div>
+      <div class="bar-val">${r.time_s.toFixed(4)}s</div>
+    </div>`).join('');
+
+  const nodeRows = results.map(r => `
+    <div class="bar-row">
+      <div class="bar-label" title="${r.label}">${r.label}</div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${(r.nodes/maxNodes*100).toFixed(1)}%;background:${r.use_ac3?'var(--accent2)':'var(--warn)'}"></div>
+      </div>
+      <div class="bar-val">${r.nodes}</div>
+    </div>`).join('');
+
+  document.getElementById('bench-results').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:20px">
+      <div>
+        <div style="font-size:.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">Search Time — <span style="color:var(--accent)">■ AC3</span> vs <span style="color:var(--warn)">■ No AC3</span></div>
+        ${timeRows}
+      </div>
+      <div>
+        <div style="font-size:.65rem;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">Nodes Explored — <span style="color:var(--accent2)">■ AC3</span> vs <span style="color:var(--warn)">■ No AC3</span></div>
+        ${nodeRows}
+      </div>
+      <div style="overflow-x:auto">
+        <table class="bench-table">
+          <thead><tr>
+            <th>Label</th><th>Exams</th><th>AC3</th><th>Solved</th>
+            <th>Time</th><th>Nodes</th><th>BT</th><th>Pruned</th><th>Soft</th>
+          </tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+// ─── CSV import ───────────────────────────────────────────────────
+function handleCSVDrop(e) {
+  e.preventDefault();
+  document.getElementById('csv-drop').classList.remove('over');
+  const file = e.dataTransfer.files[0];
+  if (file) parseCSV(file);
+}
+function handleCSVFile(e) {
+  const file = e.target.files[0];
+  if (file) parseCSV(file);
+}
+function parseCSV(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const lines = e.target.result.trim().split('\n');
+    const headers = lines[0].split(',').map(h => h.trim());
+    const idx = h => headers.indexOf(h);
+
+    const exams = lines.slice(1).map(line => {
+      const cols = line.split(',').map(c => c.trim());
+      return {
+        code: cols[idx('code')] || '',
+        students: (cols[idx('students')] || '').split(';').map(s=>s.trim()).filter(Boolean),
+        lecturer: cols[idx('lecturer')] || '',
+        preferred_slots: (cols[idx('preferred_slots')] || '').split(';').map(s=>s.trim()).filter(Boolean),
+        preferred_rooms: (cols[idx('preferred_rooms')] || '').split(';').map(s=>s.trim()).filter(Boolean),
+      };
+    }).filter(e => e.code);
+
+    state.exams = normalizeExams(exams);
+    state.assignment = {};
+    state.issues = [];
+    state.soft_score = null;
+    state.needs_resolve = true;
+    markDataStale();
+    renderSidebar();
+    toast(`Imported ${exams.length} exams from CSV`, 'success');
+  };
+  reader.readAsText(file);
+}
+
+// ─── Tabs ─────────────────────────────────────────────────────────
+function switchTab(name, el) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById(`tab-${name}`).classList.add('active');
+}
+
+// ─── Helpers ──────────────────────────────────────────────────────
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+let toastTimer;
+function toast(msg, type='') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `show ${type}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.className = '', 3000);
+}
+</script>
+</body>
+</html>
